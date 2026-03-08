@@ -1,0 +1,189 @@
+import 'package:bluetooth/cubit/bluetooth_cubit.dart';
+import 'package:bluetooth/models/ble_log_entry.dart';
+import 'package:bluetooth/widgets/log_widgets.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+
+class AllLogsScreen extends StatefulWidget {
+  const AllLogsScreen({super.key});
+
+  @override
+  State<AllLogsScreen> createState() => _AllLogsScreenState();
+}
+
+class _AllLogsScreenState extends State<AllLogsScreen> {
+  late final BluetoothCubit _cubit;
+  final ScrollController _scrollCtrl = ScrollController();
+  String? _selectedDeviceId;
+
+  @override
+  void initState() {
+    super.initState();
+    _cubit = context.read<BluetoothCubit>();
+    _cubit.loadAllLogs();
+  }
+
+  @override
+  void dispose() {
+    _scrollCtrl.dispose();
+    super.dispose();
+  }
+
+  void _scrollToBottom() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_scrollCtrl.hasClients) {
+        _scrollCtrl.animateTo(
+          _scrollCtrl.position.maxScrollExtent,
+          duration: const Duration(milliseconds: 250),
+          curve: Curves.easeOut,
+        );
+      }
+    });
+  }
+
+  List<BleLogEntry> _applyFilter(List<BleLogEntry> logs) {
+    var filtered = logs;
+
+    if (_selectedDeviceId != null) {
+      filtered = filtered
+          .where((e) => e.deviceId == _selectedDeviceId)
+          .toList();
+    }
+
+    return filtered;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: const Color(0xFF0D1117),
+      appBar: AppBar(
+        backgroundColor: const Color(0xFF161B22),
+        foregroundColor: Colors.white,
+        title: const Text(
+          'All Global Logs',
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+        ),
+      ),
+
+      body: Column(
+        children: [
+          // ── Device filter dropdown ──
+          Container(
+            color: const Color(0xFF161B22),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            child: Row(
+              children: [
+                const Text(
+                  'Device:',
+                  style: TextStyle(color: Colors.white70, fontSize: 13),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: BlocBuilder<BluetoothCubit, BluetoothState>(
+                    buildWhen: (_, curr) => curr is BluetoothLogsUpdated,
+                    builder: (context, _) {
+                      final logs = _cubit.allLogs;
+                      final deviceMap = <String, String>{};
+                      for (final log in logs) {
+                        deviceMap[log.deviceId] =
+                            log.deviceName ??
+                            'Unknown (${log.deviceId.substring(0, 5)}...)';
+                      }
+
+                      return DropdownButton<String?>(
+                        value: _selectedDeviceId,
+                        dropdownColor: const Color(0xFF21262D),
+                        isExpanded: true,
+                        icon: const Icon(
+                          Icons.arrow_drop_down,
+                          color: Colors.white70,
+                        ),
+                        underline: const SizedBox(),
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 13,
+                        ),
+                        onChanged: (String? newValue) {
+                          setState(() {
+                            _selectedDeviceId = newValue;
+                          });
+                          _scrollToBottom();
+                        },
+                        items: [
+                          const DropdownMenuItem<String?>(
+                            value: null,
+                            child: Text('All Devices'),
+                          ),
+                          ...deviceMap.entries.map(
+                            (entry) => DropdownMenuItem<String?>(
+                              value: entry.key,
+                              child: Text(entry.value),
+                            ),
+                          ),
+                        ],
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+          // ── Log list ──
+          Expanded(
+            child: BlocConsumer<BluetoothCubit, BluetoothState>(
+              listenWhen: (_, curr) =>
+                  curr is BluetoothLogsUpdated && curr.deviceId == 'all',
+              listener: (_, _) => _scrollToBottom(),
+              buildWhen: (_, curr) =>
+                  curr is BluetoothLogsUpdated && curr.deviceId == 'all',
+              builder: (context, _) {
+                final logs = _cubit.allLogs;
+                final filtered = _applyFilter(logs);
+
+                if (filtered.isEmpty) {
+                  return Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.terminal,
+                          size: 48,
+                          color: Colors.grey.shade700,
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          logs.isEmpty
+                              ? 'No logs yet.\nInteract with any device to see events.'
+                              : 'No logs matching filter.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: Colors.grey.shade600,
+                            fontSize: 14,
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                }
+
+                return ListView.builder(
+                  controller: _scrollCtrl,
+                  padding: const EdgeInsets.only(
+                    left: 8,
+                    right: 8,
+                    top: 4,
+                    bottom: 80,
+                  ),
+                  itemCount: filtered.length,
+                  itemBuilder: (_, i) => LogTile(entry: filtered[i]),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
